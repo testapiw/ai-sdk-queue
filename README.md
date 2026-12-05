@@ -1,0 +1,90 @@
+# ai-sdk-queue
+
+Broker-independent message queue abstraction for Go: commands, domain events, webhooks
+and notifications processed asynchronously with retries, dead letters and idempotency.
+Core is standard library only; drivers: in-memory (here), NATS JetStream
+([ai-sdk-queue-nats](https://github.com/testapiw/ai-sdk-queue-nats)).
+
+```
+go get github.com/testapiw/ai-sdk-queue@latest
+```
+
+## Purpose
+
+CQRS needs a place where commands and events wait to be processed: the write side
+publishes and returns; consumers update read models, send mail, call providers.
+Business code depends on four small types — `Publisher`, `Consumer`, `Handler`,
+`Message` — not on a broker, so the broker can change and tests run in memory.
+
+Typical subjects: `orders.paid`, `webhooks.stripe`, `comments.created`,
+`notify.mail`, `status.changed`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    P["producer<br/>Publish(Message{ID, Subject, Data})"] --> B[("broker<br/>Memory / JetStream<br/>dedup by ID")]
+    B --> G1["group billing<br/>(orders.*)"]
+    B --> G2["group mailer<br/>(orders.paid)"]
+    G1 --> W["workers × Concurrency"]
+    W --> PR["queue.Process<br/>timeout · panic recovery · policy"]
+    PR -- "nil" --> ACK["ack"]
+    PR -- "error" --> RT["redeliver after Backoff(attempt)<br/>or RetryAfter(d)"]
+    PR -- "Permanent / last attempt" --> DL["publish dlq.&lt;group&gt;<br/>+ headers dlq-error, dlq-attempts"]
+    RT --> B
+```
+
+Every group gets every matching message (fan-out between groups); workers inside a
+group compete (load balancing). Delivery is **at least once**: handlers must be
+idempotent — use `Message.ID` (provider event id, order id + action) as the key.
+
+## Use
+
+```go
+var q queue.Broker = queue.NewMemory(queue.MemoryOptions{}) // tests, single process
+// q, _ = natsq.New(ctx, natsq.Config{Conn: nc, Stream: "APP", Subjects: []string{"orders.>", "webhooks.>", "dlq.>"}})
+
+// producer: webhook endpoint stores and answers 200 fast
+err := q.Publish(ctx, queue.Message{ID: event.ID, Subject: "webhooks.stripe", Data: body})
+
+// typed JSON
+err = queue.PublishJSON(ctx, q, "orders.paid", orderID, OrderPaid{Order: orderID, Cents: 1999})
+
+// consumer
+go q.Consume(ctx, queue.Subscription{Subject: "orders.paid", Group: "mailer", Concurrency: 4},
+    queue.JSON(func(ctx context.Context, e OrderPaid, m queue.Message) error {
+        if err := mail.Send(ctx, e); err != nil {
+            return err                                   // retry with backoff
+        }
+        return nil                                       // ack
+    }))
+```
+
+Errors: `queue.Permanent(err)` → dead letter now (bad payload); `queue.RetryAfter(err, d)`
+→ retry after `d` (rate limit). A body that does not decode in `queue.JSON` is permanent.
+
+Defaults: Concurrency 1 · MaxAttempts 5 · Timeout 30 s · backoff 1 s doubling to 5 min ·
+DeadLetter `dlq.<Group>` (`"-"` drops).
+
+## Drivers
+
+| | Memory | NATS JetStream |
+|---|---|---|
+| durable | no (process memory) | yes (file storage, replicas) |
+| messages before the first consumer | kept if the group is `Bind`-ed | kept by the stream |
+| dedup by ID | window (2 min) | `Nats-Msg-Id`, window `Duplicates` |
+| use | tests, single binary | production, several instances |
+
+Write a driver: implement `Publish` and `Consume`, call `sub.Normalize()` and
+`queue.Process` for each delivery, map its `Action` to the broker's ack/nak/term.
+
+## Performance
+
+Memory driver, publish → handler → ack round trip: ~4 µs, 5 allocs (4-core laptop).
+`queue.Match` (wildcards) allocates nothing.
+
+## For AI agents
+
+Skill: [`skills/queue/SKILL.md`](skills/queue/SKILL.md).
+
+License: MIT.
