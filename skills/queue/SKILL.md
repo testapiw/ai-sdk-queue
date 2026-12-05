@@ -1,13 +1,14 @@
 ---
 name: queue
-description: Hand work over and carry on in Go with github.com/testapiw/ai-sdk-queue (+ ai-sdk-queue-nats for NATS JetStream) — any flow of data: orders and their statuses, notifications, mass mailings, comments, payment webhooks, heavy rebuilds; workers, retries, dead letters. Use when nobody should wait for the processing, when work arrives faster than it is processed, or must survive failures. Not for scheduling.
+description: Asynchronous processing in Go with github.com/testapiw/ai-sdk-queue (+ ai-sdk-queue-nats for NATS JetStream) — any flow of data: orders and their statuses, notifications, mass mailings, comments, payment webhooks, heavy rebuilds; workers, retries, dead letters. Use when processing must be decoupled from the request, when work arrives faster than it is processed, or must survive failures. Not for scheduling.
 ---
 
-# queue — hand work over, nobody waits
+# queue — asynchronous processing
 
-A universal tool wherever there is a flow of data: publish and carry on; workers process
-at the pace processing allows (a customer's order is not held up by ten others being
-processed, notified and mailed). It is not a scheduler: it does not decide *when* work
+The queue decouples producing work from processing it: `Publish` costs one broker write;
+consumers process asynchronously with concurrency matched to the downstream capacity.
+Applicable to any stream of work (orders, statuses, notifications, comments, webhooks).
+It is not a scheduler: it does not decide *when* work
 exists. Timed business events (promotions, scheduled mailings) belong to an event
 scheduler; its handler may publish the resulting work here.
 

@@ -1,8 +1,7 @@
 # ai-sdk-queue
 
-Broker-independent queue for Go, a universal tool wherever there is a flow of data:
-hand the work over and carry on — nobody waits. Workers process it at the pace the
-processing allows, retry failures and set aside what can never succeed (dead letters).
+Broker-independent message queue abstraction for Go: commands, domain events, webhooks
+and notifications processed asynchronously with retries, dead letters and idempotency.
 Core is standard library only; drivers: in-memory (here), NATS JetStream
 ([ai-sdk-queue-nats](https://github.com/testapiw/ai-sdk-queue-nats)).
 
@@ -12,16 +11,15 @@ go get github.com/testapiw/ai-sdk-queue@latest
 
 ## Purpose
 
-Give work away and keep going. A customer placing an order must not wait while ten
-other customers' orders are processed, each notified of its status and mailed; a
-payment provider must get its webhook answered at once; a mailing list of 10 000
-addresses must not block anyone. The producer publishes and returns; workers drain the
-flow at the pace processing allows (SMTP limits, provider APIs, heavy rebuilds);
-nothing is lost on failure. Use it wherever such a flow appears — orders, statuses,
-notifications, comments, webhooks, imports.
+The queue decouples the producer of work from its processing in time. Publishing is
+bounded by the broker's write latency, independent of processing time; processing runs
+asynchronously in consumer groups whose concurrency is set by the capacity of the
+downstream resource (SMTP rate limits, provider APIs, CPU-bound rebuilds). Delivery is
+at least once; failures are retried with backoff, unrecoverable messages are moved to a
+dead-letter subject. Applicable to any stream of work: orders and status changes,
+notifications and mailings, comments, payment webhooks, imports.
 
-A queue is not an event system and not a scheduler: it does not decide *when* or *why*
-work exists — the caller does. Modules of the application compose libraries, e.g. a
+The queue does not schedule: the time and cause of work are determined by the caller. Modules of the application compose libraries, e.g. a
 scheduled event fires (ai-sdk-events) → the application publishes one message per
 recipient → a consumer sends each through ai-sdk-notify at the rate the channel allows.
 
@@ -45,7 +43,7 @@ sequenceDiagram
     P->>B: Publish(Message{ID, Subject, Data})
     Note over B: duplicate ID within the window → dropped
     B-->>P: stored
-    Note over P: producer carries on, nobody waits
+    Note over P: Publish returns; processing is asynchronous
 
     B->>W: deliver (Attempt = 1)
     W->>H: Process: ctx with Timeout, panic recovery
@@ -55,7 +53,7 @@ sequenceDiagram
     else error (temporary)
         H-->>W: err / RetryAfter(err, d)
         W->>B: redeliver after Backoff(attempt) or d
-        Note over B,W: waits; the worker takes other messages
+        Note over B,W: delay; the worker processes other messages
         B->>W: deliver (Attempt = 2 … MaxAttempts)
         W->>H: Process again (same ID → handler is idempotent)
     else Permanent(err) or last attempt
