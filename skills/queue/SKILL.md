@@ -1,9 +1,14 @@
 ---
 name: queue
-description: Asynchronous processing in Go with github.com/testapiw/ai-sdk-queue (+ ai-sdk-queue-nats for NATS JetStream) — publish commands/events, consume with retries and dead letters, handle payment webhooks, send notifications in the background, CQRS projections. Use when work should happen after the request, reliably, or in another process.
+description: Buffer a flow of work against a slow or rate-limited processing step in Go with github.com/testapiw/ai-sdk-queue (+ ai-sdk-queue-nats for NATS JetStream) — hand work over and return, drain it with workers, retries and dead letters; payment webhooks, mass mailings, heavy rebuilds. Use when work arrives faster or burstier than it can be processed, must survive failures, or must leave the request path. Not for scheduling.
 ---
 
-# queue — commands, events, webhooks
+# queue — work against a bottleneck
+
+A queue absorbs a flow of work for a narrow processing step (rate limits, slow providers,
+heavy jobs). It is not an event system and not a scheduler: the caller decides when and
+why work exists. Timed or recurring business events (promotions, scheduled mailings)
+belong to an event scheduler; its handler may publish the resulting work here.
 
 Modules: `github.com/testapiw/ai-sdk-queue` (package `queue`, interfaces + Memory) and
 `github.com/testapiw/ai-sdk-queue-nats` (package `natsq`, JetStream driver).
@@ -12,8 +17,8 @@ Modules: `github.com/testapiw/ai-sdk-queue` (package `queue`, interfaces + Memor
 
 1. Business code depends on `queue.Publisher` / `queue.Consumer` (or `queue.Broker`),
    never on a concrete broker. Build the broker in `main`; tests use `queue.NewMemory`.
-2. Subjects: lower-case dot-separated `<context>.<event>`: `orders.paid`,
-   `webhooks.stripe`, `comments.created`. Commands may use `cmd.<context>.<verb>`.
+2. Subjects name the work: lower-case dot-separated `<context>.<verb>`: `mail.send`,
+   `webhooks.stripe`, `site.rebuild`.
    Groups: one per consuming purpose (`mailer`, `billing`, `search-index`).
 3. Delivery is at least once. Every handler is idempotent: dedupe by `m.ID`
    (store processed ids or use upserts). Always set `Message.ID` when a natural key exists
@@ -30,6 +35,20 @@ Modules: `github.com/testapiw/ai-sdk-queue` (package `queue`, interfaces + Memor
 8. Consume a `dlq.<group>` subject (alert + inspect); do not ignore dead letters.
 
 ## Recipes
+
+Mass mailing (the event handler splits, the queue paces, notify sends):
+
+```go
+// in the handler of a scheduled mailing (application module)
+for _, r := range recipients {
+    if err := queue.PublishJSON(ctx, q, "mail.send", "mailing-42:"+r.ID, Mail{To: r.Email, Template: "promo"}); err != nil {
+        return err   // the event fires again; already published ids are deduplicated
+    }
+}
+// consumer: Concurrency = what the SMTP provider allows
+go q.Consume(ctx, queue.Subscription{Subject: "mail.send", Group: "mailer", Concurrency: 2},
+    queue.JSON(func(ctx context.Context, m Mail, _ queue.Message) error { return mailer.Send(ctx, m) }))
+```
 
 ```go
 // main

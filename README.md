@@ -1,7 +1,8 @@
 # ai-sdk-queue
 
-Broker-independent message queue abstraction for Go: commands, domain events, webhooks
-and notifications processed asynchronously with retries, dead letters and idempotency.
+Broker-independent work queue for Go: absorbs a flow of work that arrives faster or
+burstier than its narrowest processing step can handle — buffers it, spreads it over
+workers, retries failures, sets aside what can never succeed (dead letters).
 Core is standard library only; drivers: in-memory (here), NATS JetStream
 ([ai-sdk-queue-nats](https://github.com/testapiw/ai-sdk-queue-nats)).
 
@@ -11,13 +12,20 @@ go get github.com/testapiw/ai-sdk-queue@latest
 
 ## Purpose
 
-CQRS needs a place where commands and events wait to be processed: the write side
-publishes and returns; consumers update read models, send mail, call providers.
+A queue fights a throughput mismatch: the producer is fast or bursty (a request, a
+webhook storm, a mailing list of 10 000 addresses), the processing step is narrow (SMTP
+rate limits, a provider API, a heavy rebuild). The producer hands work over and returns;
+workers drain it at the pace the bottleneck allows; nothing is lost on failure.
+
+A queue is not an event system and not a scheduler: it does not decide *when* or *why*
+work exists — the caller does. Modules of the application compose libraries, e.g. a
+scheduled event fires (ai-sdk-events) → the application publishes one message per
+recipient → a consumer sends each through ai-sdk-notify at the rate the channel allows.
+
 Business code depends on four small types — `Publisher`, `Consumer`, `Handler`,
 `Message` — not on a broker, so the broker can change and tests run in memory.
 
-Typical subjects: `orders.paid`, `webhooks.stripe`, `comments.created`,
-`notify.mail`, `status.changed`.
+Typical subjects: `mail.send`, `webhooks.stripe`, `site.rebuild`, `images.resize`.
 
 ## How it works
 
