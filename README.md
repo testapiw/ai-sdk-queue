@@ -34,16 +34,35 @@ Typical subjects: `orders.paid`, `orders.status`, `mail.send`, `webhooks.stripe`
 ## How it works
 
 ```mermaid
-flowchart LR
-    P["producer<br/>Publish(Message{ID, Subject, Data})"] --> B[("broker<br/>Memory / JetStream<br/>dedup by ID")]
-    B --> G1["group billing<br/>(orders.*)"]
-    B --> G2["group mailer<br/>(orders.paid)"]
-    G1 --> W["workers × Concurrency"]
-    W --> PR["queue.Process<br/>timeout · panic recovery · policy"]
-    PR -- "nil" --> ACK["ack"]
-    PR -- "error" --> RT["redeliver after Backoff(attempt)<br/>or RetryAfter(d)"]
-    PR -- "Permanent / last attempt" --> DL["publish dlq.&lt;group&gt;<br/>+ headers dlq-error, dlq-attempts"]
-    RT --> B
+sequenceDiagram
+    autonumber
+    participant P as Producer
+    participant B as Broker<br/>(Memory / JetStream)
+    participant W as Worker<br/>(group, × Concurrency)
+    participant H as Handler
+    participant D as dlq.<group>
+
+    P->>B: Publish(Message{ID, Subject, Data})
+    Note over B: duplicate ID within the window → dropped
+    B-->>P: stored
+    Note over P: producer carries on, nobody waits
+
+    B->>W: deliver (Attempt = 1)
+    W->>H: Process: ctx with Timeout, panic recovery
+    alt nil
+        H-->>W: done
+        W->>B: ack — message removed
+    else error (temporary)
+        H-->>W: err / RetryAfter(err, d)
+        W->>B: redeliver after Backoff(attempt) or d
+        Note over B,W: waits; the worker takes other messages
+        B->>W: deliver (Attempt = 2 … MaxAttempts)
+        W->>H: Process again (same ID → handler is idempotent)
+    else Permanent(err) or last attempt
+        H-->>W: err
+        W->>D: publish copy + headers dlq-error, dlq-attempts, dlq-subject
+        W->>B: ack — leaves the main flow
+    end
 ```
 
 Every group gets every matching message (fan-out between groups); workers inside a
