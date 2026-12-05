@@ -68,8 +68,8 @@ go q.Consume(ctx, queue.Subscription{Subject: "dlq.>", Group: "dlq-alerts"},
 ```
 
 Cross-cutting concerns: `queue.Chain(h, logging, tenant)` with `queue.Middleware`.
-Metrics: `Subscription.Observer` → `Handled(group, subject, outcome, d)`,
-outcomes `ack|retry|dead|drop`.
+Metrics: `Subscription.Observer: metrics.NewQueue(reg)` (ai-sdk-metrics) →
+`queue_messages_total{group,subject,outcome}` (`ack|retry|dead|drop`), shown by the shared Grafana dashboard.
 
 ## Testing
 
