@@ -43,7 +43,7 @@ sequenceDiagram
     P->>B: Publish(Message{ID, Subject, Data})
     Note over B: duplicate ID within the window → dropped
     B-->>P: stored
-    Note over P: Publish returns; processing is asynchronous
+    Note over P: Publish returns, processing is asynchronous
 
     B->>W: deliver (Attempt = 1)
     W->>H: Process: ctx with Timeout, panic recovery
@@ -53,7 +53,7 @@ sequenceDiagram
     else error (temporary)
         H-->>W: err / RetryAfter(err, d)
         W->>B: redeliver after Backoff(attempt) or d
-        Note over B,W: delay; the worker processes other messages
+        Note over B,W: delay, the worker processes other messages
         B->>W: deliver (Attempt = 2 … MaxAttempts)
         W->>H: Process again (same ID → handler is idempotent)
     else Permanent(err) or last attempt
