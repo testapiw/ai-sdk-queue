@@ -1,8 +1,8 @@
 # ai-sdk-queue
 
-Broker-independent work queue for Go: absorbs a flow of work that arrives faster or
-burstier than its narrowest processing step can handle — buffers it, spreads it over
-workers, retries failures, sets aside what can never succeed (dead letters).
+Broker-independent queue for Go, a universal tool wherever there is a flow of data:
+hand the work over and carry on — nobody waits. Workers process it at the pace the
+processing allows, retry failures and set aside what can never succeed (dead letters).
 Core is standard library only; drivers: in-memory (here), NATS JetStream
 ([ai-sdk-queue-nats](https://github.com/testapiw/ai-sdk-queue-nats)).
 
@@ -12,10 +12,13 @@ go get github.com/testapiw/ai-sdk-queue@latest
 
 ## Purpose
 
-A queue fights a throughput mismatch: the producer is fast or bursty (a request, a
-webhook storm, a mailing list of 10 000 addresses), the processing step is narrow (SMTP
-rate limits, a provider API, a heavy rebuild). The producer hands work over and returns;
-workers drain it at the pace the bottleneck allows; nothing is lost on failure.
+Give work away and keep going. A customer placing an order must not wait while ten
+other customers' orders are processed, each notified of its status and mailed; a
+payment provider must get its webhook answered at once; a mailing list of 10 000
+addresses must not block anyone. The producer publishes and returns; workers drain the
+flow at the pace processing allows (SMTP limits, provider APIs, heavy rebuilds);
+nothing is lost on failure. Use it wherever such a flow appears — orders, statuses,
+notifications, comments, webhooks, imports.
 
 A queue is not an event system and not a scheduler: it does not decide *when* or *why*
 work exists — the caller does. Modules of the application compose libraries, e.g. a
@@ -25,7 +28,8 @@ recipient → a consumer sends each through ai-sdk-notify at the rate the channe
 Business code depends on four small types — `Publisher`, `Consumer`, `Handler`,
 `Message` — not on a broker, so the broker can change and tests run in memory.
 
-Typical subjects: `mail.send`, `webhooks.stripe`, `site.rebuild`, `images.resize`.
+Typical subjects: `orders.paid`, `orders.status`, `mail.send`, `webhooks.stripe`,
+`comments.created`, `site.rebuild`.
 
 ## How it works
 

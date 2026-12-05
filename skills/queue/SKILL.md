@@ -1,14 +1,15 @@
 ---
 name: queue
-description: Buffer a flow of work against a slow or rate-limited processing step in Go with github.com/testapiw/ai-sdk-queue (+ ai-sdk-queue-nats for NATS JetStream) — hand work over and return, drain it with workers, retries and dead letters; payment webhooks, mass mailings, heavy rebuilds. Use when work arrives faster or burstier than it can be processed, must survive failures, or must leave the request path. Not for scheduling.
+description: Hand work over and carry on in Go with github.com/testapiw/ai-sdk-queue (+ ai-sdk-queue-nats for NATS JetStream) — any flow of data: orders and their statuses, notifications, mass mailings, comments, payment webhooks, heavy rebuilds; workers, retries, dead letters. Use when nobody should wait for the processing, when work arrives faster than it is processed, or must survive failures. Not for scheduling.
 ---
 
-# queue — work against a bottleneck
+# queue — hand work over, nobody waits
 
-A queue absorbs a flow of work for a narrow processing step (rate limits, slow providers,
-heavy jobs). It is not an event system and not a scheduler: the caller decides when and
-why work exists. Timed or recurring business events (promotions, scheduled mailings)
-belong to an event scheduler; its handler may publish the resulting work here.
+A universal tool wherever there is a flow of data: publish and carry on; workers process
+at the pace processing allows (a customer's order is not held up by ten others being
+processed, notified and mailed). It is not a scheduler: it does not decide *when* work
+exists. Timed business events (promotions, scheduled mailings) belong to an event
+scheduler; its handler may publish the resulting work here.
 
 Modules: `github.com/testapiw/ai-sdk-queue` (package `queue`, interfaces + Memory) and
 `github.com/testapiw/ai-sdk-queue-nats` (package `natsq`, JetStream driver).
@@ -17,8 +18,8 @@ Modules: `github.com/testapiw/ai-sdk-queue` (package `queue`, interfaces + Memor
 
 1. Business code depends on `queue.Publisher` / `queue.Consumer` (or `queue.Broker`),
    never on a concrete broker. Build the broker in `main`; tests use `queue.NewMemory`.
-2. Subjects name the work: lower-case dot-separated `<context>.<verb>`: `mail.send`,
-   `webhooks.stripe`, `site.rebuild`.
+2. Subjects: lower-case dot-separated `<context>.<name>`: `orders.paid`, `orders.status`,
+   `mail.send`, `webhooks.stripe`, `comments.created`.
    Groups: one per consuming purpose (`mailer`, `billing`, `search-index`).
 3. Delivery is at least once. Every handler is idempotent: dedupe by `m.ID`
    (store processed ids or use upserts). Always set `Message.ID` when a natural key exists
