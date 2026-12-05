@@ -40,7 +40,7 @@ sequenceDiagram
     participant B as Broker<br/>(Memory / JetStream)
     participant W as Worker<br/>(group, × Concurrency)
     participant H as Handler
-    participant D as dlq.<group>
+    participant D as dlq.{group}
 
     P->>B: Publish(Message{ID, Subject, Data})
     Note over B: duplicate ID within the window → dropped
